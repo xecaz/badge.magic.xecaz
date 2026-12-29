@@ -11,14 +11,28 @@ stripped down and rebuilt around an effects engine. The firmware's full history 
 first). Board revisions differ in their LED pins and buttons; a wrong build can leave the display dark. You do
 this at your own risk.
 
+## The demo: "Identity: NULL"
+
+![the first 48 seconds](gfx/whoami_preview.gif)
+
+Shown at a demo compo on 29 December 2026: the badge introduces itself. It has a CPU, a battery, 484 LEDs and
+no name. Four minutes, 6.6 KB of scene, every line of text over an effect that builds up to the end.
+`gfx/whoami_make.py` writes it: `gfx/whoami.fx` loops, `gfx/whoami_once.fx` plays once and stays dark.
+
+```
+python3 tools/fxscene.py gfx/whoami.fx --send /dev/hidrawN
+```
+
 ## What is different from FOSSASIA's firmware
 
-- 16 brightness levels per LED (bit planes, 39 µs unit), display swept about 77 times a second.
-- An effects engine (`fw/src/fx.c`): the badge plays a scene of up to 16 pictures and a list of steps, stored in
-  its flash. The same C file is compiled on the PC to make previews.
+- 16 brightness levels per LED (bit planes, 39 µs unit), display swept about 77 times a second. The levels
+  rise evenly: the pin write of the display interrupt runs from RAM. How that was measured, with a webcam as
+  a light meter, is in `docs/led-level-calibration.md`.
+- An effects engine (`fw/src/fx.c`): the badge plays a scene of up to 64 pictures and texts and a list of steps, stored in
+  its flash. Text is stored as letters and drawn by the badge. The same C file is compiled on the PC to make previews.
 - Firmware update over USB (`tools/fwupdate.py`, about 7 seconds), so the bootloader is only needed once.
 - Bluetooth, the menu, the clock and the games are gone. WCH's Bluetooth library also held the scheduler, so
-  there is a small one of our own (`fw/src/sched.c`). The image is 45 KB instead of about 200 KB.
+  there is a small one of our own (`fw/src/sched.c`). The image is 53 KB instead of about 200 KB.
 - Keys: KEY1 short shows the speed ("FF MM": pictures in the last second, slowest picture in ms), KEY2 long
   switches off, KEY1 wakes.
 - KEY1 works on both wirings of these boards: the key pulling its pin (PA1) to the supply, or to ground as on
@@ -33,6 +47,11 @@ this at your own risk.
 | `tools/fxscene.py` | scene script -> scene, preview on the PC, send to the badge |
 | `tools/fwupdate.py` | sends a firmware image to a badge that already runs this firmware |
 | `tools/build-fw.sh` | builds `fw/` inside a bubblewrap sandbox |
+| `tools/fxspeed.py` | reads from the badge how fast each step of a scene is drawn |
+| `tools/keyprobe.py` | reads the keys' state and the reason for the last start |
+| `tools/joinfx.py` | joins scene scripts into one |
+| `tools/zoomstages.py`, `tools/zoompath.py` | make a zoom into a photo from a few small pictures (straight, or zoom-slide-zoom along a list of views) |
+| `tools/calib.py`, `tools/camctl.py`, `tools/camtune.py` | level bars and gamma ramps for the eye; measuring the LED levels with a webcam |
 | `tools/badge.py` | sends classic 1-bit messages ("wang" protocol), for stock and FOSSASIA firmware |
 | `tools/greystream.py`, `tools/logo_*.py` | older grey-level picture tools from before the engine |
 | `tools/99-wch-isp.rules` | udev rule for access to the badge and the chip's bootloader |

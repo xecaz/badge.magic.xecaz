@@ -12,7 +12,9 @@
  *
  * Scene, little endian:
  *   0 number of pictures, 1 number of steps,
- *   2 time per display picture in units of 0.625 ms (0 = 40 = 25 ms; used by main.c), 3 zero
+ *   2 time per display picture in units of 0.625 ms (0 = 40 = 25 ms; used by main.c),
+ *   3 fade in units of 10 ms (0 = none): a step next to a dark step comes
+ *     up out of the dark, or goes down into it, over this time
  *   4 per picture: width, height, offset of its pixels in the scene (16 bit)
  *     pixels: 4 bits each, row by row, high half of a byte first
  *   then per step 20 bytes:
@@ -33,7 +35,10 @@
  *        16 = speed of turning, 8 = normal, 17 = 3: a third cube stands
  *        in the middle and is hit from both sides, 17 = 4: four in a
  *        row that pass the push on, the outer two half out of the
- *        display; and 19),
+ *        display; 17 = 5: four cubes on a ring that turns about the
+ *        upright line through the display's middle, the far ones
+ *        smaller and darker (4-5 = the ring's radius in 1/16 LED,
+ *        14 = laps of the ring); and 19),
  *        7 chequered board stretched up and down by a wave running along
  *        it (12 = side of a square in half LEDs, 13 = brightness,
  *        14 = speed, 8 = normal, 16 = strength of the wave, 256 = full;
@@ -47,7 +52,28 @@
  *        9 the picture (1), a line of text, runs through from right to
  *        left riding on a wave (12 = height of the wave in 1/16 LED,
  *        13 = its length in LEDs, 14 = its speed, 8 = normal, 16 = size,
- *        64 = life size, 18 and 19)
+ *        64 = life size, 18 and 19),
+ *        10 a gradient through all lit levels along a sine wave that
+ *        moves to the right (12 = length of a wave in LEDs, 13 = the
+ *        brightest level, 14 = speed, 8 = one wave in 2 s, 16 = slant:
+ *        1/1024 turns from one row to the next, signed; and 19)
+ *        11 the picture (1) is pressed together from the left and the
+ *        right until it is one LED wide, getting brighter (18);
+ *        17 = 1: from the top and the bottom, until it is one row high
+ *        12 stars drifting from right to left in three layers, the near
+ *        ones brighter and faster (12 = how many, 13 = brightness,
+ *        14 = speed, 8 = normal; 16 = 1: a flight into the middle
+ *        instead, the stars come out of it and race off the edges; and 19)
+ *        13 raster bars: level bars across the display that bounce up
+ *        and down on a sine, one after the other (12 = how many,
+ *        13 = brightness of their middle line, 14 = speed, 8 = one
+ *        bounce in 1.5 s, 16 = half their thickness in 1/16 LED; and 19)
+ *        14 a zoom into the Mandelbrot set (4-7 and 8-11 = the point,
+ *        real and imaginary, Q28; the display is 4 / 2^z wide, 12 = z * 16
+ *        at the start, 16 = z * 16 at the end; 13 = brightness, 14 = most
+ *        rounds per point; and 19, whose lit LEDs are not worked out)
+ *        15 the picture (1), still, flashing (12 = one flash and its
+ *        pause in units of 10 ms, 13 = sixteenths of that it is lit)
  *     1  picture
  *     2  duration in ms (16 bit)
  *     4  zoom at the start, 6 at the end: log2(zoom) * 256, signed 16 bit
@@ -60,11 +86,14 @@
  *        where the step left an LED dark, so the pattern shows through it;
  *        8 (view) = the picture is drawn a second time, turned the other
  *        way, and the two are added;
+ *        128 (view, with 8) = a third time, not turned at all, added too;
  *        16 (view) = the picture flies through from left to right, from
  *        (12) quarter pixels off the middle to as far on the other side;
  *        with 8 the second one flies from right to left;
  *        32 (view) = the view starts (12), (13) half pixels (signed) off
  *        the picture's middle and comes to the middle as it widens;
+ *        64 = the picture on top (19) is cut out: its lit pixels take
+ *        the light away, so it shows dark on what the step drew;
  *        4 (moire and plasma only) = the picture on top runs through from
  *        right to left in 1/16 LED steps: it enters after the ms in bytes
  *        4-5 and has left the ms in bytes 6-7 before the step ends
@@ -76,5 +105,6 @@
  */
 int fx_init(const uint8_t *scene, uint32_t len); // 0 = scene accepted
 void fx_frame(uint32_t now_ms, uint8_t *out);   // FX_W * FX_H levels 0..15, row by row
+int fx_step(void);                              // index of the step that is playing
 
 #endif

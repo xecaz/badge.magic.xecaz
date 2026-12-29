@@ -100,10 +100,16 @@ static uint8_t fx_ticks;  // time per picture of the scene playing, in system ti
 /* The engine's finished picture waits here (buffer number + 1) until the
  * display starts its next sweep, so no sweep shows half of two pictures. */
 volatile uint8_t grey_swap;
+/* How long each bit plane is lit, in timer counts. In RAM so that the USB
+ * command "xgrs" 0x40 can change them while the LEDs are being measured. */
+volatile uint32_t grey_t[GREY_PLANES] = { GREY_UNIT, GREY_UNIT * 2, GREY_UNIT * 4, GREY_UNIT * 8 };
 /* How fast the engine draws, shown on the display while fx_stats is set
  * (KEY1 switches it): pictures in the last full second, and the longest
  * drawing time of that second in ms. */
 static uint8_t fx_stats, fx_fps, fx_ms_max;
+/* The same for the probe over USB, counted from one probe to the next:
+ * pictures drawn, their slowest and their summed time (1/32768 s). */
+static volatile uint32_t pr_frames, pr_worst, pr_sum, pr_t0;
 volatile int mode, is_play_sequentially = 1;
 
 __HIGH_CODE
@@ -392,6 +398,15 @@ static int grey_play_start()
  * From RAM: in the flash this loop took about as long as drawing a
  * picture (found 2026-12-29: 8 ms of drawing, but 16 ms from picture to
  * picture). */
+/* The engine's level -> the bit planes shown for it. Level n is planes n:
+ * since led_write2dcol_fast() (2026-12-29) the light measured with a webcam
+ * as light meter rises evenly, within 4 %, from level 1 to 15
+ * (notes/2026-12-29-led-level-calibration.md). Before that the pin write
+ * took 83 us, longer than planes 0 and 1, the levels were out of order and
+ * this table put them right. Kept for tuning over USB ("xgrs" 0x40).
+ * Not const: it has to lie in RAM, grey_pack() reads it for every LED. */
+static uint8_t grey_lut[16] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15 };
+
 __HIGH_CODE
 __attribute__((noinline, optimize("O2", "no-tree-loop-distribute-patterns")))
 static void grey_pack(const uint8_t *lv, volatile uint16_t (*dst)[LED_COLS])
@@ -400,7 +415,7 @@ static void grey_pack(const uint8_t *lv, volatile uint16_t (*dst)[LED_COLS])
 		uint32_t p0 = 0, p1 = 0, p2 = 0, p3 = 0;
 		const uint8_t *q = lv + c;
 		for (int row = 0; row < LED_ROWS; row++) {
-			uint32_t l = *q;
+			uint32_t l = grey_lut[*q & 15];
 			q += FX_W;
 			p0 |= (l & 1) << row;
 			p1 |= ((l >> 1) & 1) << row;
@@ -458,6 +473,10 @@ static void grey_play_step()
 		uint32_t took = (R32_RTC_CNT_32K - c0) & 0xffff;
 		if (took > worst)
 			worst = took;
+		pr_frames++;
+		pr_sum += took;
+		if (took > pr_worst)
+			pr_worst = took;
 		if (grey_on) {
 			grey_swap = back + 1; // taken over by the display interrupt
 		} else {
@@ -665,6 +684,15 @@ uint8_t fw_update_cmd(uint8_t *params, uint16_t len)
 			v = 0xffffffff;
 			EEPROM_READ(KEY1_KIND_ADDR, &v, 1);
 			r[27] = (uint8_t)v;
+			/* since the last probe: pictures, slowest, time gone, summed
+			 * drawing time (all 1/32768 s), and the step now playing */
+			v = pr_frames;  memcpy(r + 28, &v, 4);
+			v = pr_worst;   memcpy(r + 32, &v, 4);
+			v = R32_RTC_CNT_32K - pr_t0;  memcpy(r + 36, &v, 4);
+			v = pr_sum;     memcpy(r + 40, &v, 4);
+			r[44] = grey_fx ? fx_step() : 0xff;
+			pr_frames = pr_worst = pr_sum = 0;
+			pr_t0 = R32_RTC_CNT_32K;
 		}
 		hiddev_fill_IN(r, sizeof(r));
 	}
@@ -683,6 +711,23 @@ uint8_t store_grey(uint8_t *params, uint16_t len)
 
 	if (len < 1)
 		return -1;
+	if (params[0] == 0x40) {
+		/* tuning, kept in RAM only: 4 plane times in microseconds (16 bit
+		 * each, 10 .. 2000), then optionally the 16 bytes of grey_lut */
+		if (len < 9)
+			return -1;
+		for (int i = 0; i < GREY_PLANES; i++) {
+			uint32_t us = params[1 + 2 * i] | (params[2 + 2 * i] << 8);
+			if (us < 10 || us > 2000)
+				return -1;
+		}
+		for (int i = 0; i < GREY_PLANES; i++)
+			grey_t[i] = (params[1 + 2 * i] | (params[2 + 2 * i] << 8)) * (FREQ_SYS / 1000000);
+		if (len >= 25)
+			for (int i = 0; i < 16; i++)
+				grey_lut[i] = params[9 + i] & 15;
+		return 0;
+	}
 	if (params[0] >= FX_R_BEGIN && params[0] <= FX_R_ERASE)
 		return rom_area_op(0, params[0] - FX_R_BEGIN, params, len);
 	if (params[0] >= GREY_R_BEGIN)
@@ -1035,21 +1080,21 @@ void TMR0_IRQHandler(void)
 			switch (gphase) {
 			case 0:
 				TMR0_RESTART(0x3ffffff);
-				led_write2dcol(gcol, pl[0][c], pl[0][c + 1]);
-				while (R32_TMR0_COUNT < GREY_UNIT)
+				led_write2dcol_fast(gcol, pl[0][c], pl[0][c + 1]);
+				while (R32_TMR0_COUNT < grey_t[0])
 					;
-				TMR0_RESTART(GREY_UNIT * 2);
-				led_write2dcol(gcol, pl[1][c], pl[1][c + 1]);
+				TMR0_RESTART(grey_t[1]);
+				led_write2dcol_fast(gcol, pl[1][c], pl[1][c + 1]);
 				gphase = 1;
 				break;
 			case 1:
-				TMR0_RESTART(GREY_UNIT * 4);
-				led_write2dcol(gcol, pl[2][c], pl[2][c + 1]);
+				TMR0_RESTART(grey_t[2]);
+				led_write2dcol_fast(gcol, pl[2][c], pl[2][c + 1]);
 				gphase = 2;
 				break;
 			default:
-				TMR0_RESTART(GREY_UNIT * 8);
-				led_write2dcol(gcol, pl[3][c], pl[3][c + 1]);
+				TMR0_RESTART(grey_t[3]);
+				led_write2dcol_fast(gcol, pl[3][c], pl[3][c + 1]);
 				gphase = 0;
 				if (++gcol >= LED_COLS / 2) {
 					gcol = 0;

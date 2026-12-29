@@ -129,6 +129,61 @@ static const pindesc_t led_pins[LED_PINCOUNT] = {
 	PINDESC(B, 19), // W
 };
 
+/* The same as led_write2dcol(), for the grey display's interrupt: it runs
+ * from RAM, works out all pin words first and only then touches the port
+ * registers, so the LEDs of the plane before stay lit until the new ones
+ * come on. led_write2dcol() takes about 83 us (measured 2026-12-29 with a
+ * webcam as light meter: bit planes shorter than that did not get their
+ * time), most of it with the LEDs dark; this one takes a few us, and the
+ * same time whatever the picture (no branches on the picture's bits).
+ * The tables are filled by led_init() and lie in RAM. */
+static uint32_t led_fast_a[LED_PINCOUNT], led_fast_b[LED_PINCOUNT];
+static uint32_t led_fast_all_a, led_fast_all_b;
+
+__HIGH_CODE
+__attribute__((optimize("O2")))
+void led_write2dcol_fast(int dcol, uint32_t col1_val, uint32_t col2_val)
+{
+	volatile uint32_t *dir_ra = (volatile uint32_t *)(BA_PA + GPIO_DIR);
+	volatile uint32_t *out_ra = (volatile uint32_t *)(BA_PA + GPIO_OUT);
+	volatile uint32_t *drv_ra = (volatile uint32_t *)(BA_PA + GPIO_PD_DRV);
+	volatile uint32_t *dir_rb = (volatile uint32_t *)(BA_PB + GPIO_DIR);
+	volatile uint32_t *out_rb = (volatile uint32_t *)(BA_PB + GPIO_OUT);
+	volatile uint32_t *drv_rb = (volatile uint32_t *)(BA_PB + GPIO_PD_DRV);
+	uint32_t dir_a = led_fast_a[dcol], dir_b = led_fast_b[dcol];
+	uint32_t out_a = dir_a, out_b = dir_b;
+	uint32_t on = 0;
+
+	if (dcol == 0) { // first leds in first two columns are switched
+		uint32_t d = (col1_val ^ col2_val) & 1;
+		col1_val ^= d;
+		col2_val ^= d;
+	}
+	for (int r = 0; r < LED_ROWS; r++) {
+		// bit 2r of the pair is this row of the first column, bit 2r + 1 of the second;
+		// bit j drives pin j, or pin j + 1 from the pair's own pin on
+		int i1 = 2 * r + (2 * r >= dcol), i2 = 2 * r + 1 + (2 * r + 1 >= dcol);
+		uint32_t m1 = -((col1_val >> r) & 1), m2 = -((col2_val >> r) & 1);
+		dir_a |= (led_fast_a[i1] & m1) | (led_fast_a[i2] & m2);
+		dir_b |= (led_fast_b[i1] & m1) | (led_fast_b[i2] & m2);
+		on += (m1 & 1) + (m2 & 1);
+	}
+	uint32_t strong = on > 5 ? 0xffffffff : 0;
+	uint32_t ka = ~led_fast_all_a, kb = ~led_fast_all_b; // pins that are not ours keep their state
+	uint32_t da = *dir_ra & ka, db = *dir_rb & kb;
+	uint32_t oa = (*out_ra & ka) | out_a, ob = (*out_rb & kb) | out_b;
+	uint32_t va = (*drv_ra & ka) | (dir_a & strong), vb = (*drv_rb & kb) | (dir_b & strong);
+
+	*dir_ra = da; // all our pins released
+	*dir_rb = db;
+	*out_ra = oa;
+	*out_rb = ob;
+	*drv_ra = va;
+	*drv_rb = vb;
+	*dir_ra = da | dir_a;
+	*dir_rb = db | dir_b;
+}
+
 void led_init()
 {
 	int i;
@@ -137,6 +192,10 @@ void led_init()
 	g_PinBanks.B.base = BA_PB;
 	for (i = 0; i < LED_PINCOUNT; i++) {
 		led_pins[i].bank->bankpins_mask |= led_pins[i].pin_mask;
+		led_fast_a[i] = led_pins[i].bank == &g_PinBanks.A ? led_pins[i].pin_mask : 0;
+		led_fast_b[i] = led_pins[i].bank == &g_PinBanks.B ? led_pins[i].pin_mask : 0;
+		led_fast_all_a |= led_fast_a[i];
+		led_fast_all_b |= led_fast_b[i];
 	}
 }
 
