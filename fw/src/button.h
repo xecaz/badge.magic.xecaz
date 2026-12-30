@@ -28,9 +28,19 @@ extern volatile uint8_t key1_kind;  // seen this run: 0 nothing yet, 1 key pulls
 int key1_pulls_low(void);   // for the wake-up: from this run, else from the data flash
 void key1_remember(void);   // note a newly seen kind in the data flash (not from an interrupt)
 
+/* SWAP_KEYS=1 (the name FOSSASIA's firmware uses) exchanges the roles of the
+ * two buttons: the PB22 button acts as KEY1 and the PA1 button as KEY2.
+ * Waking the badge from "off" stays on the PA1 button (power.c sets up that
+ * pin), which is then the same button that switched it off. */
+#ifdef SWAP_KEYS
+#define isPressed(key) 		((key) == KEY2 ? \
+				key1_now : \
+				!GPIOB_ReadPortPin(KEY2_PIN))
+#else
 #define isPressed(key) 		((key) ? \
 				!GPIOB_ReadPortPin(KEY2_PIN) : \
 				key1_now)
+#endif
 
 void btn_onOnePress(int key, void (*handler)(void));
 void btn_onLongPress(int key, void (*handler)(void));

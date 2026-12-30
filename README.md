@@ -67,7 +67,10 @@ tools/build-fw.sh          # = make KEY_COUNT=2 LED_PIN_T_B6=1 ..., output in fw
 ```
 
 That board is printed `B1144C_250901`: two buttons, USB-C, LED line T on PB6. Other boards need other settings
-(see `fw/README.md` and the Makefile). The same image also runs on a second badge of this kind whose KEY1 is
+(see `fw/README.md` and the Makefile). Building with `make` directly: the option is `LED_PIN_T_B6=1`; FOSSASIA's
+names `LED_T_PB6=1` and `SWAP_KEYS=1` are understood too, `KEY1_ACTIVE_LOW=1` is not needed. Without the T option
+the badge restarts in a loop on these boards, because line T is then driven on PB23, the reset pin (issue #1).
+The same image also runs on a second badge of this kind whose KEY1 is
 wired the other way round (pulling to ground).
 
 ## Getting it onto a badge

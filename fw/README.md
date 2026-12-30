@@ -216,6 +216,25 @@ BUILD_DIR=custom-dir KEY_COUNT=2 make
 BUILD_DIR=custom-dir HARDWARE_REV1=1 KEY_COUNT=2 make
 ```
 
+**2-key USB-C badge with board print `B1144C_25xxxx` / `B1144C_26xxxx` (LED line T on PB6):**
+```sh
+BUILD_DIR=custom-dir KEY_COUNT=2 LED_PIN_T_B6=1 make
+```
+
+On these boards PB23 is the chip's reset pin. An image built without
+`LED_PIN_T_B6=1` drives LED line T on PB23 and the badge restarts in a loop
+(it keeps appearing and disappearing on USB); `make` prints a warning for
+such a build. The option names of FOSSASIA's firmware are understood too:
+
+| FOSSASIA's flag | Here |
+|-----------------|------|
+| `LED_T_PB6=1` | same as `LED_PIN_T_B6=1` |
+| `KEY1_ACTIVE_LOW=1` | not needed and ignored: the firmware finds out while running which way KEY1 pulls its pin |
+| `SWAP_KEYS=1` | the PB22 button acts as KEY1 and the PA1 button as KEY2; waking from "off" stays on the PA1 button |
+
+So `KEY_COUNT=2 LED_T_PB6=1 KEY1_ACTIVE_LOW=1 SWAP_KEYS=1 make` builds here as
+it does there.
+
 > [!NOTE]
 > Switching `KEY_COUNT`, like switching `HARDWARE_REV*`, requires a clean
 > build so the new build doesn't contain the previous build's blob:

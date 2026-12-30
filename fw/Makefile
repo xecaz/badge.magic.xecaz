@@ -155,8 +155,26 @@ endif
 CFLAGS += -DHW_KEY_COUNT=$(KEY_COUNT)
 
 # Boards like B1144C_250901: PB23 is the reset pin there, LED line T is on PB6, J and K stay on PB15/PB14
-ifeq ($(LED_PIN_T_B6), 1)
+# FOSSASIA's firmware calls the same option LED_T_PB6; both names work. Without it line T is driven on
+# PB23, and on a board where PB23 is the reset pin the badge then restarts over and over (issue #1).
+ifneq ($(filter 1,$(LED_PIN_T_B6) $(LED_T_PB6)),)
 CFLAGS += -DLED_PIN_T_B6
+endif
+
+# FOSSASIA's SWAP_KEYS=1: the PB22 button acts as KEY1 and the PA1 button as KEY2
+ifeq ($(SWAP_KEYS), 1)
+CFLAGS += -DSWAP_KEYS=1
+endif
+# FOSSASIA's KEY1_ACTIVE_LOW=1 is not needed here: which way KEY1 pulls PA1 is found out while running
+ifeq ($(KEY1_ACTIVE_LOW), 1)
+$(info KEY1_ACTIVE_LOW=1 has no effect in this firmware: the wiring of KEY1 is detected while running)
+endif
+
+# A misspelt option is silently ignored by make, and the image then drives the wrong pins: say so
+ifeq ($(KEY_COUNT), 2)
+ifeq ($(filter 1,$(LED_PIN_T_B6) $(LED_T_PB6) $(HARDWARE_REV3)),)
+$(warning KEY_COUNT=2 without LED_PIN_T_B6=1: LED line T is on PB23. On boards where PB23 is the reset pin (B1144C_25xxxx/26xxxx) this image restarts in a loop)
+endif
 endif
 
 CFLAGS += -DVERSION='"$(VERSION)"' -DVERSION_ABBR='"$(VERSION_ABBR)"'
